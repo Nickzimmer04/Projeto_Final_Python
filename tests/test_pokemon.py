@@ -270,3 +270,137 @@ def test_update_pokemon_duplicate_name(client):
     )
 
     assert response.status_code == 409
+
+def test_create_pokemon_with_empty_name_is_rejected(client, db):
+    from app.models import Pokemon
+
+    for invalid_name in ["", "   ", "\t  "]:
+        response = client.post(
+            "/pokemon",
+            json={"name": invalid_name, "type": "electric", "level": 10},
+        )
+        assert response.status_code == 422
+
+    assert db.query(Pokemon).count() == 0
+
+
+def test_update_pokemon_with_empty_name_is_rejected_without_changing_record(client, db):
+    from app.models import Pokemon
+
+    created = client.post(
+        "/pokemon",
+        json={"name": "pikachu", "type": "electric", "level": 10},
+    )
+    pokemon_id = created.json()["pokemon"]["id"]
+
+    for invalid_name in ["", "   ", "\t  "]:
+        response = client.put(f"/pokemon/{pokemon_id}", json={"name": invalid_name})
+        assert response.status_code == 422
+
+    stored = db.query(Pokemon).filter(Pokemon.id == pokemon_id).first()
+    assert stored is not None
+    assert stored.name == "pikachu"
+    assert stored.type == "electric"
+    assert stored.level == 10
+
+
+def test_create_pokemon_with_negative_level_is_rejected(client, db):
+    from app.models import Pokemon
+
+    response = client.post(
+        "/pokemon",
+        json={"name": "pikachu", "type": "electric", "level": -1},
+    )
+
+    assert response.status_code == 422
+    assert db.query(Pokemon).count() == 0
+
+
+def test_update_pokemon_with_negative_level_is_rejected_without_changing_record(client, db):
+    from app.models import Pokemon
+
+    created = client.post(
+        "/pokemon",
+        json={"name": "pikachu", "type": "electric", "level": 10},
+    )
+    pokemon_id = created.json()["pokemon"]["id"]
+
+    response = client.put(f"/pokemon/{pokemon_id}", json={"level": -5})
+
+    assert response.status_code == 422
+    stored = db.query(Pokemon).filter(Pokemon.id == pokemon_id).first()
+    assert stored is not None
+    assert stored.level == 10
+
+
+def test_pagination_rejects_negative_skip(client, db):
+    from app.models import Pokemon
+
+    response = client.get("/pokemon?skip=-1&limit=1")
+
+    assert response.status_code == 422
+    assert db.query(Pokemon).count() == 0
+
+
+def test_pagination_rejects_zero_or_negative_limit(client, db):
+    for invalid_limit in [0, -1]:
+        response = client.get(f"/pokemon?skip=0&limit={invalid_limit}")
+        assert response.status_code == 422
+
+
+def test_delete_pokemon_with_empty_name_returns_success(client, db):
+    from app.models import Pokemon
+
+    # Simula um registro legado que já estivesse salvo com nome vazio.
+    legacy_pokemon = Pokemon(name="", type="unknown", level=1)
+    db.add(legacy_pokemon)
+    db.commit()
+    db.refresh(legacy_pokemon)
+    pokemon_id = legacy_pokemon.id
+
+    response = client.delete(f"/pokemon/{pokemon_id}")
+
+    assert response.status_code == 200
+    assert "deletado com sucesso" in response.json()["message"]
+    assert db.query(Pokemon).filter(Pokemon.id == pokemon_id).first() is None
+
+
+def test_pokeapi_not_found_returns_404(client, monkeypatch):
+    import app.routers.pokemon as pokemon_router
+
+    monkeypatch.setattr(
+        pokemon_router,
+        "get_pokemon",
+        lambda name: {"error": "Pokémon não encontrado na PokéAPI.", "status_code": 404},
+    )
+
+    response = client.get("/pokemon/pikachu-inexistente")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Pokémon não encontrado na PokéAPI."
+
+
+def test_pokeapi_connection_error_returns_503(client, monkeypatch):
+    import app.routers.pokemon as pokemon_router
+
+    monkeypatch.setattr(
+        pokemon_router,
+        "get_pokemon",
+        lambda name: {"error": "Não foi possível conectar à PokéAPI no momento.", "status_code": 503},
+    )
+
+    response = client.get("/pokemon/pikachu")
+
+    assert response.status_code == 503
+    assert "conectar" in response.json()["detail"]
+
+
+def test_openapi_documents_success_response_models(client):
+    openapi = client.get("/openapi.json").json()
+    paths = openapi["paths"]
+
+    assert "PokemonResponse" in str(paths["/pokemon"]["get"]["responses"]["200"])
+    assert "PokemonCreateResponse" in str(paths["/pokemon"]["post"]["responses"]["200"])
+    assert "MessageResponse" in str(paths["/pokemon/{pokemon_id}"]["put"]["responses"]["200"])
+    assert "MessageResponse" in str(paths["/pokemon/{pokemon_id}"]["delete"]["responses"]["200"])
+    assert "PokéAPI externa" in paths["/pokemon/{name}"]["get"]["description"]

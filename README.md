@@ -28,7 +28,7 @@ A Pokédex API disponibiliza as seguintes operações:
 - Cadastrar novos Pokémon na Pokédex.
 - Listar os Pokémon cadastrados.
 - Buscar Pokémon pelo ID.
-- Buscar Pokémon pelo nome.
+- Buscar Pokémon pelo nome na PokéAPI externa (essa consulta não utiliza os registros locais do banco de dados).
 - Atualizar informações de Pokémon cadastrados.
 - Excluir Pokémon da Pokédex.
 - Verificar o status de funcionamento da API.
@@ -53,7 +53,7 @@ Para executar os testes localmente, também é necessário ter:
 Clone o repositório utilizando o comando:
 
 ```bash
-git clone URL_DO_SEU_REPOSITORIO
+git clone https://github.com/Nickzimmer04/Projeto_Final_Python.git
 ```
 
 Acesse a pasta do projeto:
